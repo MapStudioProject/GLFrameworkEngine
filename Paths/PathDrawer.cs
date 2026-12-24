@@ -12,7 +12,12 @@ namespace GLFrameworkEngine
         public static float PathDisplaySliceCount = 16;
 
         StandardMaterial LineMaterial = new StandardMaterial();
-        LineRender PickingLineRender;
+        LineRender PickingAreaRender;
+
+        /// <summary>
+        /// The width in screen pixels which a path can be clicked on, wider than it is drawn.
+        /// </summary>
+        public static float PickingLineWidth = 16.0f;
         EventHandler PickingChanged;
 
         int SelectedLineIndex;
@@ -54,32 +59,20 @@ namespace GLFrameworkEngine
 
         private void DrawLinePicking(GLContext context)
         {
-            List<Vector3> points = new List<Vector3>();
-            List<Vector4> colors = new List<Vector4>();
-
             for (int i = 0; i < PathPoints.Count; i++)
             {
                 for (int j = 0; j < PathPoints[i].Children.Count; j++)
                 {
-                    points.Add(PathPoints[i].Transform.Position);
-                    points.Add(PathPoints[i].Children[j].Transform.Position);
-                    var color = context.ColorPicker.SetPickingColor(new LineObject(PathPoints[i], j));
-                    colors.Add(color);
-                    colors.Add(color);
+                    var points = new List<Vector3>()
+                    {
+                        PathPoints[i].Transform.Position,
+                        PathPoints[i].Children[j].Transform.Position,
+                    };
+                    context.CurrentShader = GlobalShaders.GetShader("PICKING");
+                    context.ColorPicker.SetPickingColor(new LineObject(PathPoints[i], j), context.CurrentShader);
+                    DrawPickingArea(context, points, false);
                 }
             }
-            if (PickingLineRender == null)
-                PickingLineRender = new LineRender();
-
-            GL.LineWidth(LineWidth + 5);
-
-            var mat = new StandardMaterial();
-            mat.displayOnlyVertexColors = true;
-            mat.Render(context);
-
-            PickingLineRender.Draw(context, points, colors, true);
-
-            GL.LineWidth(1);
         }
 
         class LineObject : ITransformableObject
@@ -223,6 +216,8 @@ namespace GLFrameworkEngine
                 var shader = GlobalShaders.GetShader("PICKING");
                 context.CurrentShader = shader;
                 context.ColorPicker.SetPickingColor(this, context.CurrentShader);
+                DrawPickingArea(context, points, InterpolationMode == Interpolation.Bezier);
+                return;
             }
             else
             {
@@ -234,7 +229,7 @@ namespace GLFrameworkEngine
                 LineMaterial.Render(context);
             }
 
-            if (!EditMode && !picking)
+            if (!EditMode)
                 GL.LineWidth(5);
             else if (InterpolationMode == RenderablePath.Interpolation.Bezier)
                 GL.LineWidth(BezierLineWidth);
@@ -243,9 +238,6 @@ namespace GLFrameworkEngine
 
             if (InterpolationMode == RenderablePath.Interpolation.Bezier)
             {
-                if (picking)
-                    GL.LineWidth(30);
-
                 LineRenderer.UpdatePrimitiveType(PrimitiveType.LineStrip);
                 if (points.Count > 0)
                     LineRenderer.Draw(context, points, new List<Vector4>(), true);
@@ -296,6 +288,70 @@ namespace GLFrameworkEngine
             //DrawNormals(context);
 
             GL.LineWidth(1);
+        }
+
+        //Line widths above 1 are not supported by every GL context, so use triangles
+        private void DrawPickingArea(GLContext context, List<Vector3> points, bool isStrip)
+        {
+            var mtx = context.Camera.ModelMatrix * context.Camera.ViewProjectionMatrix;
+            float halfWidth = context.Width * 0.5f;
+            float halfHeight = context.Height * 0.5f;
+            float radius = PickingLineWidth * 0.5f;
+
+            //Vertices are placed in clip space directly, to keep the same width at any distance
+            var vertices = new List<Vector3>();
+            for (int i = 0; i + 1 < points.Count; i += isStrip ? 1 : 2)
+            {
+                var start = Vector4.Transform(new Vector4(points[i], 1), mtx);
+                var end = Vector4.Transform(new Vector4(points[i + 1], 1), mtx);
+
+                //Cut off the part behind the near plane
+                float startDistance = start.Z + start.W;
+                float endDistance = end.Z + end.W;
+                if (startDistance < 0 && endDistance < 0)
+                    continue;
+
+                if (startDistance < 0)
+                    start = Vector4.Lerp(start, end, startDistance / (startDistance - endDistance));
+                else if (endDistance < 0)
+                    end = Vector4.Lerp(end, start, endDistance / (endDistance - startDistance));
+
+                if (start.W <= 0 || end.W <= 0)
+                    continue;
+
+                var a = start.Xyz / start.W;
+                var b = end.Xyz / end.W;
+
+                var direction = new Vector2((b.X - a.X) * halfWidth, (b.Y - a.Y) * halfHeight);
+                direction = direction.LengthSquared > 0 ? direction.Normalized() : Vector2.UnitX;
+
+                var along = new Vector3(direction.X * radius / halfWidth, direction.Y * radius / halfHeight, 0);
+                var side = new Vector3(-direction.Y * radius / halfWidth, direction.X * radius / halfHeight, 0);
+
+                //Extend the ends so there are no gaps at the corners
+                a -= along;
+                b += along;
+
+                vertices.AddRange(new Vector3[] { a + side, a - side, b + side, b + side, a - side, b - side });
+            }
+
+            if (vertices.Count == 0)
+                return;
+
+            if (PickingAreaRender == null)
+                PickingAreaRender = new LineRender(PrimitiveType.Triangles);
+
+            var identity = Matrix4.Identity;
+            context.CurrentShader.SetMatrix4x4("mtxMdl", ref identity);
+            context.CurrentShader.SetMatrix4x4("mtxCam", ref identity);
+
+            bool cullFace = GL.IsEnabled(EnableCap.CullFace);
+            GL.Disable(EnableCap.CullFace);
+
+            PickingAreaRender.Draw(context, vertices, new List<Vector4>(), true);
+
+            if (cullFace)
+                GL.Enable(EnableCap.CullFace);
         }
 
         //For drawing directional normals to determine path twist direction
