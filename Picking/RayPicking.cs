@@ -15,6 +15,8 @@ namespace GLFrameworkEngine
             if (bounding == null)
                 return false;
 
+            ApplyMinSize(camera, drawable, bounding);
+
             if (drawable is ITransformableObject) {
                 var transform = ((ITransformableObject)drawable).Transform;
                 if (bounding.TransformByScale)
@@ -39,6 +41,8 @@ namespace GLFrameworkEngine
                 if (bounding == null)
                     continue;
 
+                ApplyMinSize(camera, drawable, bounding);
+
                 if (drawable is ITransformableObject) {
                     var transform = ((ITransformableObject)drawable).Transform;
                     if (bounding.TransformByScale)
@@ -60,6 +64,19 @@ namespace GLFrameworkEngine
             return null;
         }
 
+        //Keeps small or far away objects clickable
+        private void ApplyMinSize(Camera camera, IRayCastPicking drawable, BoundingNode bounding)
+        {
+            if (!(drawable is IRayCastPickingMinSize minSize) || !(drawable is ITransformableObject obj))
+                return;
+
+            var mtx = camera.ViewProjectionMatrix;
+            float depth = Vector4.Transform(new Vector4(obj.Transform.Position, 1), mtx).W;
+            float unitsPerPixel = 2 * Math.Abs(depth) / (new Vector3(mtx.M12, mtx.M22, mtx.M32).Length * camera.Height);
+
+            bounding.Radius = Math.Max(bounding.Radius, minSize.MinPickingRadius * unitsPerPixel);
+        }
+
         class Result
         {
             public IRayCastPicking Pickable;
@@ -76,20 +93,13 @@ namespace GLFrameworkEngine
 
         bool HasSphereIntersection(CameraRay ray, BoundingNode bounding, ref float intersectionDistance)
         {
-            Vector3 center = bounding.GetCenter();
             float radius = bounding.GetRadius();
+            Vector3 oc = bounding.GetCenter() - ray.Origin.Xyz;
 
-            Vector3 oc = ray.Origin.Xyz - center;
+            float distance = (oc - ray.Direction * Vector3.Dot(oc, ray.Direction)).Length;
+            intersectionDistance = distance;
 
-
-            float a = Vector3.Dot(ray.Direction, ray.Direction);
-            float b = 2.0f * Vector3.Dot(oc, ray.Direction);
-            float c = Vector3.Dot(oc, oc) - radius * radius;
-            float discriminant = b * b - 4 * a * c;
-
-            intersectionDistance = discriminant;
-
-            return discriminant > 0;
+            return distance < radius;
         }
 
         bool HasAABBIntersection(CameraRay ray, BoundingBox bounding, ref float intersectionDistance)
