@@ -222,6 +222,17 @@ namespace GLFrameworkEngine
         }
 
         /// <summary>
+        /// Makes a move put the selection under the cursor, rather than offset it
+        /// by how far the cursor has moved.
+        /// </summary>
+        public void SnapToCursor()
+        {
+            foreach (var action in ActiveActions)
+                if (action is TranslateAction translate)
+                    translate.SnapToCursor();
+        }
+
+        /// <summary>
         /// Starts an active transform action using all axis direction. 
         /// </summary>
         public int StartAction(GLContext context, TransformActions action)
@@ -459,6 +470,9 @@ namespace GLFrameworkEngine
 
         public int OnMouseUp(GLContext context, MouseEventInfo e)
         {
+            //Only applies to the move it was set for, even if nothing moved
+            UndoChanged = null;
+
             if (ActiveActions.Count == 0)
                 return 0;
 

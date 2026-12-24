@@ -52,6 +52,8 @@ namespace GLFrameworkEngine
             return 0;
         }
 
+        public void SnapToCursor() => previousPosition = Settings.Origin;
+
         public int TransformChanged(GLContext context, float x, float y, TransformSettings settings)
         {
             Vector2 point = new Vector2(x, y);

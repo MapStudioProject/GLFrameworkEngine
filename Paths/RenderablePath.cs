@@ -448,6 +448,29 @@ namespace GLFrameworkEngine
             PointAddedCallback?.Invoke(point, EventArgs.Empty);
         }
 
+        /// <summary>
+        /// Adds back a previously removed point without invoking any callbacks.
+        /// </summary>
+        public void InsertPoint(RenderablePathPoint point, int index)
+        {
+            if (index >= 0 && index < PathPoints.Count)
+                PathPoints.Insert(index, point);
+            else
+                PathPoints.Add(point);
+
+            if (index >= 0 && index < UINode.Children.Count)
+                UINode.Children.Insert(index, point.UINode);
+            else
+                UINode.AddChild(point.UINode);
+        }
+
+        /// <summary>
+        /// Lets listeners (like the outliner) know the point connections have changed.
+        /// </summary>
+        public void OnConnectionsChanged() {
+            RemovedSelectedCallback?.Invoke(this, EventArgs.Empty);
+        }
+
         public virtual void OnPointAdded(RenderablePathPoint point)
         {
             //Property UI update

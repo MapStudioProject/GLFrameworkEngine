@@ -25,13 +25,20 @@ namespace GLFrameworkEngine
 
         public IRevertable Revert()
         {
-            var infos = new List<RenderablePathPoint>();
+            var missing = Points.Where(x => !x.ParentPath.PathPoints.Contains(x.Point))
+                                .GroupBy(x => x.Point).Select(x => x.First())
+                                .OrderBy(x => x.Index).ToList();
+
             foreach (var info in Points)
-                infos.Add(info.Point);
+            {
+                info.Point.Parents.Clear();
+                info.Point.Children.Clear();
+            }
+            //Add all the points before connecting them, so callbacks see the complete path
+            foreach (var info in missing)
+                info.ParentPath.InsertPoint(info.Point, info.Index);
 
-            var revert = new RevertableAddPointCollection(infos);
-
-            foreach (var info in Points.OrderBy(x => x.Index))
+            foreach (var info in Points)
             {
                 info.Point.Parents.Clear();
                 info.Point.Children.Clear();
@@ -40,17 +47,17 @@ namespace GLFrameworkEngine
                     info.Point.Parents.Add(parent);
                 foreach (var child in info.Children)
                     info.Point.Children.Add(child);
+            }
 
-                if (!info.ParentPath.PathPoints.Contains(info.Point))
-                {
-                    info.ParentPath.AddPoint(info.Point, info.Index);
-                    info.ParentPath.OnPointAdded(info.Point);
-                }
+            foreach (var info in missing)
+            {
+                info.ParentPath.PointAddedCallback?.Invoke(info.Point, EventArgs.Empty);
+                info.ParentPath.OnPointAdded(info.Point);
                 info.Point.IsSelected = true;
             }
 
-
-            return revert;
+            //Only the points which were removed get removed again on redo
+            return new RevertableAddPointCollection(missing.Select(x => x.Point).ToList());
         }
 
         public class PointInfo
@@ -140,14 +147,13 @@ namespace GLFrameworkEngine
 
         public IRevertable Revert()
         {
-            var infos = new List<PointInfo>();
+            var infos = Points.Select(x => new PointInfo(x.Point)).ToList();
 
-            //Remove all the hovered points from the target's children
             foreach (var info in Points)
-            {
-                infos.Add(new PointInfo(info.Point));
                 info.Revert();
-            }
+
+            foreach (var path in Points.Select(x => x.ParentPath).Distinct())
+                path.OnConnectionsChanged();
 
             return new RevertableParentChildCollection(infos);
         }
@@ -216,8 +222,8 @@ namespace GLFrameworkEngine
             var point = TargetPoint.Point;
 
             //Re add the hovered target point
-            TargetPoint.ParentPath.AddPoint(point);
-            TargetPoint.ParentPath.OnPointAdded(point);
+            if (!TargetPoint.ParentPath.PathPoints.Contains(point))
+                TargetPoint.ParentPath.InsertPoint(point, TargetPoint.Index);
 
             TargetPoint.Revert();
 
@@ -228,7 +234,10 @@ namespace GLFrameworkEngine
                 infos.Add(info.Point);
             }
 
-            return new RevertableConnectPointCollection(infos, point);
+            TargetPoint.ParentPath.PointAddedCallback?.Invoke(point, EventArgs.Empty);
+            TargetPoint.ParentPath.OnPointAdded(point);
+
+            return new RevertableMergePoint(infos, point);
         }
 
         public class PointInfo
@@ -237,11 +246,13 @@ namespace GLFrameworkEngine
             public RenderablePathPoint Point;
             public List<RenderablePathPoint> Children = new List<RenderablePathPoint>();
             public List<RenderablePathPoint> Parents = new List<RenderablePathPoint>();
+            public int Index;
 
             public PointInfo(RenderablePathPoint point)
             {
                 ParentPath = point.ParentPath;
                 Point = point;
+                Index = ParentPath.PathPoints.IndexOf(point);
                 foreach (var child in point.Children)
                     Children.Add(child);
                 foreach (var parent in point.Parents)
@@ -262,12 +273,36 @@ namespace GLFrameworkEngine
 
                 //Re connect the point's children and points
                 foreach (var parent in Parents)
-                    parent.AddChild(Point);
+                    if (!parent.Children.Contains(Point))
+                        parent.AddChild(Point);
 
                 foreach (var child in Children)
-                    Point.AddChild(child);
-
+                    if (!Point.Children.Contains(child))
+                        Point.AddChild(child);
             }
+        }
+    }
+
+    /// <summary>
+    /// Redoes a point merge.
+    /// </summary>
+    public class RevertableMergePoint : IRevertable
+    {
+        private List<RenderablePathPoint> Points;
+        private RenderablePathPoint Removed;
+
+        public RevertableMergePoint(List<RenderablePathPoint> points, RenderablePathPoint removed)
+        {
+            Points = points;
+            Removed = removed;
+        }
+
+        public IRevertable Revert()
+        {
+            var revert = new RevertableConnectPointCollection(Points, Removed);
+            foreach (var point in Points)
+                Removed.ConnectToPoint(point);
+            return revert;
         }
     }
 

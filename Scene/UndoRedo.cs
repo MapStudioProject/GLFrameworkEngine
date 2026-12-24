@@ -74,6 +74,18 @@ namespace GLFrameworkEngine
         }
 
         /// <summary>
+        /// Takes back the given operation if it is the last one added.
+        /// </summary>
+        public bool RemoveLastUndo(IRevertable revertable)
+        {
+            if (undoStack.Count == 0 || undoStack.Peek() != revertable)
+                return false;
+
+            undoStack.Pop();
+            return true;
+        }
+
+        /// <summary>
         /// Undo the current operation in the undo stack.
         /// </summary>
         public void Undo()

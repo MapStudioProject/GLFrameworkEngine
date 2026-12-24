@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Linq;
 using OpenTK;
 using OpenTK.Graphics.OpenGL;
 using Toolbox.Core.ViewModels;
@@ -549,28 +550,20 @@ namespace GLFrameworkEngine
 
         public virtual void ConnectToPoint(RenderablePathPoint point)
         {
-            List<RenderablePathPoint> parents = new List<RenderablePathPoint>();
-            List<RenderablePathPoint> children = new List<RenderablePathPoint>();
-
-            foreach (var pt in Parents)
-                parents.Add(pt);
-
-            foreach (var pt in Children)
-                children.Add(pt);
+            var parents = Parents.ToList();
+            var children = Children.ToList();
 
             foreach (var child in children)
-                point.AddChild(child);
+                if (child != point && !point.Children.Contains(child))
+                    point.AddChild(child);
 
             foreach (var parent in parents)
-                parent.AddChild(point);
+                if (parent != point && !parent.Children.Contains(point))
+                    parent.AddChild(point);
 
-            foreach (var parent in parents)
-                parent.Children.Remove(this);
-
-            foreach (var child in children)
-                child.Parents.Remove(this);
-
-            ParentPath.RemovePoint(this);
+            var path = ParentPath;
+            path.RemovePoint(this);
+            path.OnConnectionsChanged();
         }
 
         public virtual void SelectAll()

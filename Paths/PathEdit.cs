@@ -317,10 +317,13 @@ namespace GLFrameworkEngine
             if (hovered is LineObject)
             {
                 var line = ((LineObject)hovered);
-                undoErasedStack.Add(new RevertableDelPointCollection(new List<RenderablePathPoint>() { line.Point }));
+                var child = line.Point.Children[line.ChildIndex];
+                undoErasedStack.Add(new RevertableParentChildCollection(
+                    new List<RenderablePathPoint>() { line.Point, child }));
 
-                line.Point.Children.RemoveAt(line.ChildIndex);
+                line.Point.RemoveChild(child);
             }
+            OnConnectionsChanged();
         }
 
         public void EndEraseAction(GLContext context)
@@ -423,6 +426,7 @@ namespace GLFrameworkEngine
             if (!point1.Children.Contains(point2)) {
                 undoConnectionStack.Add(new RevertableParentChildCollection(point1));
                 point1.AddChild(point2);
+                OnConnectionsChanged();
             }
         }
 
@@ -463,7 +467,7 @@ namespace GLFrameworkEngine
             List<RenderablePathPoint> addedPoints = new List<RenderablePathPoint>();
             context.Scene.BeginUndoCollection();
 
-            var selected = GetSelectedPoints();
+            var selected = GetSelectedPoints().ToList();
             foreach (var point in selected)
             {
                 //Subdivide based on the next selected child
@@ -500,6 +504,7 @@ namespace GLFrameworkEngine
                 context.Scene.AddToUndo(new RevertableAddPointCollection(addedPoints));
                 foreach (var pt in addedPoints)
                     OnPointAdded(pt);
+                OnConnectionsChanged();
             }
 
             context.Scene.EndUndoCollection();
@@ -515,34 +520,37 @@ namespace GLFrameworkEngine
             if (selected.Count != 2)
                 return;
 
-            if (!selected[0].Children.Contains(selected[1])) {
-                //Revert back parents and children
-                context.Scene.AddToUndo(new RevertableParentChildCollection(selected[0]));
-                selected[0].AddChild(selected[1]);
-            }
-            else //disconnect
-            {
+            //Revert back parents and children
+            context.Scene.AddToUndo(new RevertableParentChildCollection(selected.ToList()));
+
+            if (selected[0].Children.Contains(selected[1]))
                 selected[0].RemoveChild(selected[1]);
-            }
+            else if (selected[1].Children.Contains(selected[0]))
+                selected[1].RemoveChild(selected[0]);
+            else
+                selected[0].AddChild(selected[1]);
+
+            OnConnectionsChanged();
             context.UpdateViewport = true;
         }
 
         public void UnlinkSelectedPoints(GLContext context)
         {
-            var selected = GetSelectedPoints();
-            foreach (var point in this.PathPoints)
-            {
-                if (!point.IsSelected)
-                    continue;
+            var selected = GetSelectedPoints().ToList();
+            if (selected.Count < 2)
+                return;
 
+            context.Scene.AddToUndo(new RevertableParentChildCollection(selected));
+
+            foreach (var point in selected)
+            {
                 foreach (var sel in selected)
                 {
-                    if (point.Parents.Contains(sel))
-                        point.Parents.Remove(sel);
-                    if (point.Children.Contains(sel))
-                        point.Children.Remove(sel);
+                    point.Parents.Remove(sel);
+                    point.Children.Remove(sel);
                 }
             }
+            OnConnectionsChanged();
             context.UpdateViewport = true;
         }
 
@@ -564,7 +572,7 @@ namespace GLFrameworkEngine
             {
                 //Connect all selected that isn't the first selected point
                 if (pt != firstPoint) {
-                    context.Scene.AddToUndo(new RevertableConnectPointCollection(pt, firstPoint));
+                    context.Scene.AddToUndo(new RevertableConnectPointCollection(firstPoint, pt));
                     pt.ConnectToPoint(firstPoint);
                 }
             }
@@ -604,11 +612,17 @@ namespace GLFrameworkEngine
         public void DuplicateSelected(GLContext context)
         {
             var selected = this.GetSelectedPoints().ToList();
+            if (selected.Count == 0)
+                return;
+
+            var added = new List<RenderablePathPoint>();
+
             foreach (var srcPt in selected)
             {
                 //Add the new point
                 var dstPt = srcPt.Duplicate();
-                AddPoint(dstPt);
+                //Routes are ordered by the point list
+                AddPoint(dstPt, AutoConnectByNext ? PathPoints.IndexOf(srcPt) + 1 : -1);
 
                 dstPt.Transform.Position = srcPt.Transform.Position;
                 dstPt.Transform.Rotation = srcPt.Transform.Rotation;
@@ -616,9 +630,21 @@ namespace GLFrameworkEngine
                 dstPt.Transform.UpdateMatrix(true);
 
                 srcPt.AddChild(dstPt, true);
-
-                PrepareSelectNewPoint(context, dstPt, false);
+                added.Add(dstPt);
             }
+            var undo = new RevertableAddPointCollection(added);
+            context.Scene.AddToUndo(undo);
+
+            DeselectAll();
+            foreach (var point in added)
+            {
+                point.IsSelected = true;
+                OnPointAdded(point);
+            }
+            OnConnectionsChanged();
+            context.Scene.OnSelectionChanged(context);
+            //The copies overlap the originals, so drag them off with the mouse
+            StartMove(context, undo);
         }
 
         public virtual void ExtrudePointsFromSelected(GLContext context, bool connectLast = false, bool spawnAtMouse = false)
@@ -709,10 +735,10 @@ namespace GLFrameworkEngine
             if (parent != null)
             {
                 int index = PathPoints.IndexOf(parent);
-                if (index == PathPoints.Count - 1)
-                    AddPoint(point);
-                else
-                    AddPoint(point, index);
+                //Insert after the parent, except from the first point which extends the start
+                if (index > 0 || PathPoints.Count == 1)
+                    index++;
+                AddPoint(point, index);
 
                 //Use the parents position and handle informatiom
                 point.Transform.Position = parent.Transform.Position;
@@ -743,27 +769,37 @@ namespace GLFrameworkEngine
 
             context.Scene.OnSelectionChanged(context);
 
+            //Added right away in case the point is never moved
+            var added = undo ? new RevertableAddPointCollection(point) : null;
+            if (undo)
+                context.Scene.AddToUndo(added);
+
+            context.TransformTools.UndoChanged = null;
+
             //Only make extruded points start a translation action
             //New points stay in place
             if (moveSelected)
-            {
-                context.TransformTools.StartAction(context, TransformEngine.TransformActions.Translate);
-                //Apply the undo operation while movement is occuring instead so it is one single undo operation
-                if (undo)
-                {
-                    context.TransformTools.UndoChanged += delegate
-                    {
-                        context.Scene.AddToUndo(new RevertableAddPointCollection(point));
-
-                        //Remove the event when finished
-                        context.TransformTools.UndoChanged = null;
-                    };
-                }
-            }
-            else if (undo)
-                context.Scene.AddToUndo(new RevertableAddPointCollection(point));
+                StartMove(context, added);
 
             OnPointAdded(point);
+        }
+
+        private void StartMove(GLContext context, IRevertable added)
+        {
+            context.TransformTools.UndoChanged = null;
+            context.TransformTools.StartAction(context, TransformEngine.TransformActions.Translate);
+            if (added == null)
+                return;
+
+            //Merge into the movement so it is one single undo operation
+            context.TransformTools.UndoChanged = delegate
+            {
+                if (context.Scene.RemoveLastUndo(added))
+                    context.Scene.AddToUndo(added);
+
+                //Remove the event when finished
+                context.TransformTools.UndoChanged = null;
+            };
         }
 
         #endregion
