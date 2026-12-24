@@ -171,6 +171,17 @@ namespace GLFrameworkEngine
 
             int depth = numSurfaces;
 
+            //The 3DS decoder outputs BGRA rather than RGBA
+            bool isBgra = texture.Platform is Toolbox.Core.Imaging.CTRSwizzle;
+
+            //Always copy, as the format list entries are shared
+            GLFormatHelper.PixelFormatInfo GetFormatInfo(TexFormat texFormat, bool swapRedBlue)
+            {
+                var info = GLFormatHelper.ConvertPixelFormat(texFormat);
+                return new GLFormatHelper.PixelFormatInfo((All)info.InternalFormat,
+                    swapRedBlue ? PixelFormat.Bgra : info.Format, info.Type);
+            }
+
             bool loadAsBitmap = !IsPower2(width, height) && texture.IsBCNCompressed() && false;
             if (texture.IsASTC() || parameters.FlipY)
                 loadAsBitmap = true;
@@ -183,11 +194,8 @@ namespace GLFrameworkEngine
                     if (parameters.FlipY)
                         rgbaData = FlipVertical(width, height, rgbaData);
 
-                    var formatInfo = GLFormatHelper.ConvertPixelFormat(TexFormat.RGBA8_UNORM);
+                    var formatInfo = GetFormatInfo(TexFormat.RGBA8_UNORM, loadAsBitmap || isBgra);
                     if (texture.IsSRGB) formatInfo.InternalFormat = PixelInternalFormat.Srgb8Alpha8;
-
-                    if (loadAsBitmap)
-                        formatInfo.Format = PixelFormat.Bgra;
 
                     GLTextureDataLoader.LoadImage(Target, width, height, depthLevel, formatInfo, rgbaData, mipLevel);
                 }
@@ -198,7 +206,7 @@ namespace GLFrameworkEngine
                 }
                 else
                 {
-                    var formatInfo = GLFormatHelper.ConvertPixelFormat(format);
+                    var formatInfo = GetFormatInfo(format, isBgra);
                     GLTextureDataLoader.LoadImage(Target, width, height, depthLevel, formatInfo, surface, mipLevel);
                 }
             }

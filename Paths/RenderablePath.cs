@@ -114,7 +114,7 @@ namespace GLFrameworkEngine
         /// <summary>
         /// Determines the thickness of the line connecting the points
         /// </summary>
-        public virtual float LineWidth { get; set; } = 30.0f;
+        public virtual float LineWidth { get; set; } = 5.0f;
 
         /// <summary>
         /// The scale to default to when a point is created
@@ -188,9 +188,9 @@ namespace GLFrameworkEngine
         //Renders
         SphereRender OriginRenderer;
         //Line rendering
-        public LineRender LineRenderer; //line connection between children
-        LineRender BezierLineArrowRenderer; //bezier interpolated lines
-        LineRender LineHandleRenderer; //bezier handles
+        public ThickLineRender LineRenderer; //line connection between children
+        ThickLineRender BezierLineArrowRenderer; //bezier interpolated lines
+        ThickLineRender LineHandleRenderer; //bezier handles
         //Drawing tool
         LineRender DrawPointTool;
         public static float SegmentDrawPointLength = 200;

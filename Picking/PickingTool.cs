@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using OpenTK.Graphics.OpenGL;
 using OpenTK;
@@ -34,7 +35,6 @@ namespace GLFrameworkEngine
             }
         }
 
-        private bool hoverSelection = false;
         private bool useEyeDropper = false;
 
         public void OnMouseDown(GLContext context, MouseEventInfo e)
@@ -51,8 +51,40 @@ namespace GLFrameworkEngine
 
         public void OnMouseMove(GLContext context, MouseEventInfo e)
         {
-            if (hoverSelection)
-                PickScene(context, e, false);
+            UpdateHover(context, e);
+        }
+
+        private Vector2 previousHover;
+
+        //Highlights what a click would pick
+        private void UpdateHover(GLContext context, MouseEventInfo e)
+        {
+            var position = new Vector2(e.X, context.Height - e.Y);
+            bool isButtonDown = e.LeftButton == OpenTK.Input.ButtonState.Pressed ||
+                                e.RightButton == OpenTK.Input.ButtonState.Pressed ||
+                                e.MiddleButton == OpenTK.Input.ButtonState.Pressed;
+
+            //Picking draws the scene, so only do it once the mouse has moved
+            if (isButtonDown || position == previousHover || !this.Enabled || !context.ColorPicker.EnablePicking ||
+                context.SelectionTools.IsActive || context.TransformTools.IsActive)
+                return;
+
+            previousHover = position;
+
+            var objects = context.Scene.GetSelectableObjects().Where(x => x.CanSelect).ToList();
+            var hovered = context.Scene.FindPickableAtPosition(context, objects, position);
+
+            bool changed = false;
+            foreach (var obj in objects)
+            {
+                changed |= obj.IsHovered != (obj == hovered);
+                obj.IsHovered = obj == hovered;
+            }
+            if (changed)
+                context.UpdateViewport = true;
+
+            GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+            GL.Viewport(0, 0, context.Width, context.Height);
         }
 
         private void UseEyeDropPickerTool(GLContext context, MouseEventInfo e)
