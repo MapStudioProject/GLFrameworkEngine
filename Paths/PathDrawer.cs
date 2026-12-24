@@ -367,6 +367,11 @@ namespace GLFrameworkEngine
 
             //Draw the cone with a solid shader
             Matrix4 modelMatrix = offsetMat * Matrix4.CreateScale(scale) * rotation * translateMat;
+            //Don't block the view when looking from a point
+            var eye = context.Camera.ViewMatrix.Inverted().ExtractTranslation();
+            if ((modelMatrix.ExtractTranslation() - eye).Length < 50 * scale.X)
+                return;
+
             ConeRenderer.DrawSolid(context, rot * modelMatrix, ArrowColor);
         }
 
