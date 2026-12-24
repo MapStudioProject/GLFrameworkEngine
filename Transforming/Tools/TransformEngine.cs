@@ -245,6 +245,7 @@ namespace GLFrameworkEngine
             TransformSettings.ActiveAxis = Axis.All;
             _transformChanged = false;
             IsActive = true;
+            _dragStart = null;
 
             //ReleaseTransform = true;
             //Set the active action back to defaults before starting
@@ -273,6 +274,10 @@ namespace GLFrameworkEngine
         }
 
         private TransformActions ActionOnMouseUp = TransformActions.Translate;
+
+        //Distance in pixels the mouse has to move before a click starts transforming
+        private const float DragThreshold = 5;
+        private Vector2? _dragStart;
 
         public int OnMouseDown(GLContext context, MouseEventInfo e, bool onSelection = false)
         {
@@ -334,7 +339,11 @@ namespace GLFrameworkEngine
             foreach (var action in ActiveActions)
                 if (action.Axis != Axis.None)
                     action.ResetTransform(context, TransformSettings);
-            return TransformSettings.ActiveAxis != Axis.None ? 1 : 0;
+            if (TransformSettings.ActiveAxis == Axis.None)
+                return 0;
+
+            _dragStart = new Vector2(e.X, e.Y);
+            return 1;
         }
 
         private Axis GetSelectedAxis(GLContext context, MouseEventInfo e)
@@ -391,6 +400,15 @@ namespace GLFrameworkEngine
 
                 //No axis selected so return
                 return 0;
+            }
+
+            //Ignore small movements so selecting does not move anything
+            if (_dragStart.HasValue)
+            {
+                if ((new Vector2(e.X, e.Y) - _dragStart.Value).Length < DragThreshold)
+                    return 1;
+
+                _dragStart = null;
             }
 
             //Action is occuring
@@ -472,6 +490,7 @@ namespace GLFrameworkEngine
         {
             //Only applies to the move it was set for, even if nothing moved
             UndoChanged = null;
+            _dragStart = null;
 
             if (ActiveActions.Count == 0)
                 return 0;
