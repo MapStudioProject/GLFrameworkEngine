@@ -95,16 +95,22 @@ namespace GLFrameworkEngine
 
         private Vector3 rotationEuler;
 
+        //The degrees last assigned, so converting to radians and back cannot drift them
+        private Vector3 assignedDegrees;
+        private Vector3 assignedRadians;
+
         /// <summary>
         /// Gets or sets the <see cref="Rotation"/> using euler method in degrees. 
         /// </summary>
         [BindGUI("ROTATE", Category = "TRANSFORM")]
         public Vector3 RotationEulerDegrees
         {
-            get { return rotationEuler * STMath.Rad2Deg; }
+            get { return rotationEuler == assignedRadians ? assignedDegrees : rotationEuler * STMath.Rad2Deg; }
             set
             {
                 rotationEuler = value * STMath.Deg2Rad;
+                assignedDegrees = value;
+                assignedRadians = rotationEuler;
                 RotationMatrix = Matrix3Extension.FromEulerAngles(rotationEuler);
                 quaternion = RotationMatrix.ExtractRotation();
                 NotifyPropertyChanged("RotationEulerDegrees");

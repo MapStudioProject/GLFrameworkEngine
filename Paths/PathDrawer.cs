@@ -108,12 +108,15 @@ namespace GLFrameworkEngine
             if (EditMode && EditToolMode == ToolMode.Drawing)
                 DrawLineTool(context);
 
+            //X ray draws in the later pass, or models drawn afterwards would paint over it
+            Pass solidPass = XRayMode ? Pass.TRANSPARENT : Pass.OPAQUE;
+
             if (XRayMode)
             {
                 GL.Disable(EnableCap.DepthTest);
             }
 
-            if (pass == Pass.OPAQUE)
+            if (pass == solidPass)
             {
                 DrawLineDisplay(context);
 
@@ -126,6 +129,15 @@ namespace GLFrameworkEngine
                 foreach (var pathPoint in PathPoints)
                     if (pathPoint.IsVisible)
                         pathPoint.Render(context, pass);
+
+                //The point size spheres turn depth testing back on, so solid points go after them
+                if (XRayMode && pass == Pass.TRANSPARENT)
+                {
+                    GL.Disable(EnableCap.DepthTest);
+                    foreach (var pathPoint in PathPoints)
+                        if (pathPoint.IsVisible)
+                            pathPoint.Render(context, Pass.OPAQUE);
+                }
 
                 //Draw a point preview of a point before creation
                 if (CreatePointDisplay != null && EditToolMode == ToolMode.Create)
