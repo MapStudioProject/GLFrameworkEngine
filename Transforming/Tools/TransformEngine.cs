@@ -510,6 +510,7 @@ namespace GLFrameworkEngine
 
             TransformSettings.Origin = CalculateGizmoOrigin();
 
+            bool moved = _transformChanged;
             _transformChanged = false;
             IsActive = false;
 
@@ -517,7 +518,7 @@ namespace GLFrameworkEngine
             foreach (var action in ActiveActions)
                 finished |= action.FinishTransform() == 1;
 
-            if (finished)
+            if (finished || moved)
             {
                 foreach (var transform in ActiveTransforms.ToList())
                     transform.TransformActionApplied?.Invoke(this, EventArgs.Empty);

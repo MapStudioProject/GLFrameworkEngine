@@ -546,6 +546,13 @@ namespace GLFrameworkEngine
             //Connect them all to this point
             foreach (var point in pointsConnected)
                 ConnectToPoint(point);
+
+            //This point is removed, so select the newly merged point
+            if (pointsConnected.Count > 0)
+            {
+                pointsConnected[0].IsSelected = true;
+                GLContext.ActiveContext.Scene.OnSelectionChanged(GLContext.ActiveContext);
+            }
         }
 
         public virtual void ConnectToPoint(RenderablePathPoint point)

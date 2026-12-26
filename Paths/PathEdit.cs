@@ -591,9 +591,14 @@ namespace GLFrameworkEngine
             foreach (var point in PathPoints)
                 point.IsPointOver = false;
 
+            // Only merge when shift is held
+            bool merge = KeyEventInfo.State.KeyShift;
+            if (!merge)
+                return;
+
             var selected = GetSelectedPoints();
-            //Skip if no selection.
-            if (selected.Count == 0)
+            //Only a single point can be dropped onto another
+            if (selected.Count != 1)
                 return;
 
             //Make sure the selected point is hovered
@@ -616,7 +621,6 @@ namespace GLFrameworkEngine
                 return;
 
             var added = new List<RenderablePathPoint>();
-
             foreach (var srcPt in selected)
             {
                 //Add the new point
